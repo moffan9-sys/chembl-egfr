@@ -1,5 +1,15 @@
-*.png
-*ipynb_checkpoints
-/results
-/data/processed
+# compiled / editor junk
 __pycache__/
+.ipynb_checkpoints/
+
+# figures are rebuildable output
+*.png
+
+# keep the output folders in git, but not their contents
+/data/processed/*
+!/data/processed/.gitkeep
+
+/results/*
+!/results/figures/
+/results/figures/*
+!/results/figures/.gitkeep
