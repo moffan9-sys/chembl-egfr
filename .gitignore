@@ -1,0 +1,5 @@
+*.png
+*ipynb_checkpoints
+/results
+/data/processed
+__pycache__/
