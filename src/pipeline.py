@@ -1,9 +1,14 @@
 #Cleaning and filtering the dataset
 from rdkit import Chem 
 from rdkit.Chem import Descriptors
+from rdkit.Chem import rdFingerprintGenerator
 import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
+
+
+
+
 df = pd.read_csv('data/raw/egfr_ic50.tsv', sep='\t', header=None,
                  names=["Chembl", "SMILES", "IC50", "UNIT"])
 assert df.groupby("Chembl")["SMILES"].nunique().max() == 1, "Filter the data so each Chembl id has only 1 Smiles"
@@ -27,7 +32,7 @@ plt.hist(not_active["pIC50"], bins=30, alpha=0.6, label="inactive")
 plt.xlabel("pIC50")
 plt.ylabel("Number of compounds")
 
-plt.title("pIC50 distribution")
+plt.title("pIC50 distribution"
 plt.axvline(6, color = "red")
 plt.legend()
 
@@ -46,12 +51,17 @@ df_median["log_p"] = df_median["mol"].apply(Descriptors.MolLogP)
 df_median["h_bond_donors"] = df_median["mol"].apply(Descriptors.NumHDonors)
 df_median["h_bond_acceptors"] = df_median["mol"].apply(Descriptors.NumHAcceptors)
 
-print(f"The shape of current df is {df_median.shape[0]} rows and {df_median.shape[1]} columns")
-
-
 
 df_median.drop(columns="mol").to_csv("data/processed/egfr_processed.csv", index=False)
 
+gen = rdFingerprintGenerator.GetMorganGenerator(radius = 2, fpSize=2048)
+matrix_stack = np.stack(df_median["mol"].apply(gen.GetFingerprintAsNumPy))
+
+bits = pd.DataFrame(matrix_stack)
+new_df = pd.concat([df_median,bits], axis = 1)
 
 
-print(df_median.groupby("active")[["mol_wt","log_p","h_bond_donors","h_bond_acceptors"]].mean())
+activ = new_df.loc[new_df["active"]]
+n_activ = new_df.loc[~new_df["active"]]
+print(activ.shape)
+print(n_activ.shape)
