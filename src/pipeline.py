@@ -11,15 +11,25 @@ df_median = df_clean.groupby(["Chembl","SMILES"])["IC50"].median().reset_index()
 
 df_median["pIC50"]  = -np.log10(df_median["IC50"] * 1e-9)     # label as a number
 df_median["active"] = df_median["pIC50"] > 6                  # label as yes/no
-df_median.to_csv("data/processed/egfr_processed.csv", index=False)
-# plt.hist(df_median["pIC50"], bins = 30)
-# plt.xlabel("pIC50 score")
-# plt.ylabel("Distribution")
-# plt.title("pIC50 Score distribution")
-# plt.axvline(6, color = "red")
-# plt.savefig("results/figures/pIC50_distribution.png", dpi = 150)
-# plt.show()
-df_median["Length of molecule"] = df_median["SMILES"].apply(len)
+
+df_median["Length_of_molecule"] = df_median["SMILES"].apply(len)
 df_median["n_count"] = df_median["SMILES"].apply(lambda s: s.count("N") + s.count("n"))
-print(df_median.head())
+df_median.to_csv("data/processed/egfr_processed.csv", index=False)
 print(df_median.loc[df_median["n_count"] == df_median["n_count"].max()])
+print(df_median["active"].value_counts())
+actives = df_median.loc[df_median["active"]]        
+not_active = df_median.loc[~df_median["active"]]
+
+plt.hist(actives["pIC50"], bins=30, alpha=0.6, label="active")
+plt.hist(not_active["pIC50"], bins=30, alpha=0.6, label="inactive")
+
+plt.xlabel("pIC50")
+plt.ylabel("Number of compounds")
+
+plt.title("pIC50 distribution")
+plt.axvline(6, color = "red")
+plt.legend()
+
+plt.savefig("results/figures/pIC50_distribution.png", dpi = 150)
+plt.show()
+plt.close()
