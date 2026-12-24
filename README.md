@@ -15,8 +15,13 @@ worth testing.
 
 - Source: ChEMBL bioactivity measurements against EGFR, IC50 values in nM.
 - 1000 raw measurements → 979 after dropping rows with no IC50 → 780 unique compounds.
-- Each compound carries one canonical SMILES string; this is verified in the
-  pipeline rather than assumed.
+- Each compound carries one canonical SMILES string. ChEMBL stores a single
+  canonical form per molecule, and the measurements are joined onto that one record,
+  so every row for a given ChEMBL id holds the identical string. This is checked, not
+  assumed: the maximum number of distinct SMILES per ChEMBL id is 1, and an `assert`
+  in the pipeline enforces it if the data is ever re-downloaded. The check matters
+  because the pipeline groups by `["Chembl", "SMILES"]`, which would silently split a
+  compound into two rows if one id ever carried two spellings.
 
 ## Method
 

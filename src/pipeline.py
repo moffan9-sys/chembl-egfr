@@ -4,6 +4,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 df = pd.read_csv('data/raw/egfr_ic50.tsv', sep='\t', header=None,
                  names=["Chembl", "SMILES", "IC50", "UNIT"])
+assert df.groupby("Chembl")["SMILES"].nunique.max()
 
 df_clean  = df.dropna(subset=["IC50"])                        # 1000 → 979 rows
 df_median = df_clean.groupby(["Chembl","SMILES"])["IC50"].median().reset_index()   # 979 → 780
