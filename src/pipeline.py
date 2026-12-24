@@ -1,4 +1,6 @@
 #Cleaning and filtering the dataset
+from rdkit import Chem 
+from rdkit.Chem import Descriptors
 import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
@@ -14,9 +16,8 @@ df_median["active"] = df_median["pIC50"] > 6                  # label as yes/no
 
 df_median["Length_of_molecule"] = df_median["SMILES"].apply(len)
 df_median["n_count"] = df_median["SMILES"].apply(lambda s: s.count("N") + s.count("n"))
-df_median.to_csv("data/processed/egfr_processed.csv", index=False)
-print(df_median.loc[df_median["n_count"] == df_median["n_count"].max()])
-print(df_median["active"].value_counts())
+# print(df_median.loc[df_median["n_count"] == df_median["n_count"].max()])
+# print(df_median["active"].value_counts())
 actives = df_median.loc[df_median["active"]]        
 not_active = df_median.loc[~df_median["active"]]
 
@@ -31,5 +32,26 @@ plt.axvline(6, color = "red")
 plt.legend()
 
 plt.savefig("results/figures/pIC50_distribution.png", dpi = 150)
-plt.show()
 plt.close()
+
+
+df_median["mol"] = df_median["SMILES"].apply(Chem.MolFromSmiles)
+
+
+print(f"The shape of current df is {df_median.shape[0]} rows and {df_median.shape[1]} columns")
+
+
+df_median["mol_wt"] = df_median["mol"].apply(Descriptors.MolWt)
+df_median["log_p"] = df_median["mol"].apply(Descriptors.MolLogP)
+df_median["h_bond_donors"] = df_median["mol"].apply(Descriptors.NumHDonors)
+df_median["h_bond_acceptors"] = df_median["mol"].apply(Descriptors.NumHAcceptors)
+
+print(f"The shape of current df is {df_median.shape[0]} rows and {df_median.shape[1]} columns")
+
+
+
+df_median.drop(columns="mol").to_csv("data/processed/egfr_processed.csv", index=False)
+
+
+
+print(df_median.groupby("active")[["mol_wt","log_p","h_bond_donors","h_bond_acceptors"]].mean())
