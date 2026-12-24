@@ -5,7 +5,8 @@ dependencies:
   - python=3.12
   - rdkit
   - pandas
+  - numpy
+  - matplotlib
   - scikit-learn
   - chembl_webresource_client
   - jq
-prefix: /home/moffan/miniforge3/envs/chembl
