@@ -32,7 +32,7 @@ plt.hist(not_active["pIC50"], bins=30, alpha=0.6, label="inactive")
 plt.xlabel("pIC50")
 plt.ylabel("Number of compounds")
 
-plt.title("pIC50 distribution"
+plt.title("pIC50 distribution")
 plt.axvline(6, color = "red")
 plt.legend()
 
