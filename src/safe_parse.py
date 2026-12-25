@@ -11,7 +11,3 @@ with open("data/raw/egfr_ic50.tsv") as file:
             continue
 print(f"The no of good lines in the file are: {good}")
 print(f"The no of bad lines in the file are: {bad}")
-if good + bad == 1000:
-    print("Correct info")
-else:
-    print("Something is wrong")
