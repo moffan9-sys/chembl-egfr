@@ -13,3 +13,5 @@ __pycache__/
 !/results/figures/
 /results/figures/*
 !/results/figures/.gitkeep
+# keep the screening ranking: it is the project's headline result
+!/results/screening_top20.csv

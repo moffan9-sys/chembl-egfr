@@ -2,6 +2,7 @@
 #
 # Run from the repo root:  python src/model.py
 # All paths below are relative to that, so the script works from a fresh clone.
+# Run src/pipeline.py first: it writes the processed CSV this script reads.
 #
 # The script answers four questions, in order:
 #   1. Can fingerprints predict EGFR activity at all?          (random split)
@@ -20,7 +21,6 @@ from sklearn.metrics import classification_report, roc_auc_score
 from sklearn.ensemble import RandomForestClassifier
 from rdkit.Chem.Scaffolds import MurckoScaffold
 from sklearn.model_selection import GroupShuffleSplit
-from rdkit.Chem import Descriptors
 from rdkit.Chem import rdFingerprintGenerator
 from sklearn.linear_model import Ridge
 from sklearn.ensemble import RandomForestRegressor
@@ -45,7 +45,7 @@ library["mol"] = library["smiles"].apply(Chem.MolFromSmiles)
 # only the ring systems and the linkers between them survive. Twenty analogues
 # from one medicinal-chemistry series collapse to the same scaffold string,
 # which is what makes them groupable further down.
-df["scaffold"] =df["SMILES"].apply(MurckoScaffold.MurckoScaffoldSmiles)
+df["scaffold"] = df["SMILES"].apply(MurckoScaffold.MurckoScaffoldSmiles)
 
 
 # ------------------------------------------------------------- fingerprints
@@ -64,7 +64,6 @@ y = df["active"]
 x_library = np.stack(library["mol"].apply(gen.GetFingerprintAsNumPy))
 
 
-
 # -------------------------------------------------- split 1: random (naive)
 # stratify=y keeps the active/inactive ratio the same in both halves.
 # This split is kept only as the optimistic comparison: it cuts chemical
@@ -72,63 +71,6 @@ x_library = np.stack(library["mol"].apply(gen.GetFingerprintAsNumPy))
 x_train, x_test, y_train, y_test = train_test_split(
     x, y, test_size=0.2, random_state=42, stratify=y
 )
-
-model = LogisticRegression(max_iter=1000)
-model.fit(x_train, y_train)
-y_pred = model.predict(x_test)
-
-# Numbers for this model are printed further down by ml_prediction() instead.
-# print(confusion_matrix(y_test, y_pred, labels=[False, True]))
-# print(classification_report(y_test, y_pred))
-# print("ROC-AUC:", roc_auc_score(y_test, model.predict_proba(x_test)[:, 1]))
-# print("train accuracy:", model.score(x_train, y_train))
-# print("test accuracy:", model.score(x_test, y_test))
-# print((y_test == y_pred).sum())
-
-
-# labels=[False, True] fixes the order of the axes: inactive first, active
-# second. Every confusion matrix in this file uses the same order, otherwise
-# two matrices cannot be compared by eye.
-ConfusionMatrixDisplay.from_predictions(
-    y_test, y_pred,
-    labels=[False, True],
-    display_labels=["inactive", "active"],
-    colorbar=False,
-    cmap="Blues",
-)
-plt.title("EGFR activity prediction - test set (n=156)")
-plt.xlabel("model predicted")
-plt.ylabel("experimental truth")
-plt.tight_layout()
-# Each model writes its own file, or the second would overwrite the first.
-plt.savefig("results/figures/Logistic_Regression_confusion_matrix.png", dpi=150)
-plt.close()
-
-new_model = RandomForestClassifier(n_estimators = 300, random_state=42, n_jobs=1)
-new_model.fit(x_train, y_train)
-y_prediction = new_model.predict(x_test)
-
-# print(confusion_matrix(y_test, y_prediction, labels=[False, True]))
-# print(classification_report(y_test, y_prediction))
-# print("ROC-AUC:", roc_auc_score(y_test, new_model.predict_proba(x_test)[:, 1]))
-# print("train accuracy:", new_model.score(x_train, y_train))
-# print("test accuracy:", new_model.score(x_test, y_test))
-# print((y_test == y_prediction).sum())
-
-
-ConfusionMatrixDisplay.from_predictions(
-    y_test, y_prediction,
-    labels=[False, True],
-    display_labels=["inactive", "active"],
-    colorbar=False,
-    cmap="Blues",
-)
-plt.title("EGFR activity prediction - test set (n=156)")
-plt.xlabel("model predicted")
-plt.ylabel("experimental truth")
-plt.tight_layout()
-plt.savefig("results/figures/Random_forest_confusion_matrix.png", dpi=150)
-plt.close()
 
 
 # ----------------------------------------------- split 2: scaffold (honest)
@@ -148,8 +90,6 @@ x_train_scaf = x[train_idx]
 y_train_scaf = y.iloc[train_idx]
 x_test_scaf = x[test_idx]
 y_test_scaf = y.iloc[test_idx]
-
-
 
 
 # ------------------------------------------------------ shared evaluation
@@ -173,15 +113,56 @@ def ml_prediction(model, x_train, x_test, y_train, y_test, name):
     return model, y_pred, conf_matrix, report, auc_score, train_score, test_score
 
 
-# Results (28 Dec 2026), test accuracy / ROC-AUC:
-#   logreg   random 0.859 / 0.940   scaffold 0.671 / 0.740
-#   forest   random 0.904 / 0.953   scaffold 0.750 / 0.810
-# The scaffold numbers are the honest ones. The ~15-19 point drop is the size
-# of the leakage in the random split, not a flaw in the models.
+# Each model is fitted once, here, and nowhere else.
 logreg_random = ml_prediction(LogisticRegression(max_iter=1000), x_train, x_test, y_train, y_test, "logreg - random")
 logreg_scaffold = ml_prediction(LogisticRegression(max_iter=1000), x_train_scaf, x_test_scaf, y_train_scaf, y_test_scaf, "logreg - scaffold splitting")
 forest_random = ml_prediction(RandomForestClassifier(n_estimators=300, random_state=42), x_train, x_test, y_train, y_test, "forest - random")
 forest_scaffold = ml_prediction(RandomForestClassifier(n_estimators=300, random_state=42), x_train_scaf, x_test_scaf, y_train_scaf, y_test_scaf, "forest - scaffold")
+
+
+# ------------------------------------------------------------- the results
+# The headline comparison of the whole project. Positions in the tuple:
+#   0 model  1 y_pred  2 conf_matrix  3 report  4 auc  5 train acc  6 test acc
+runs = {
+    "logreg - random":   logreg_random,
+    "logreg - scaffold": logreg_scaffold,
+    "forest - random":   forest_random,
+    "forest - scaffold": forest_scaffold,
+}
+
+print("\n=== test accuracy and ROC-AUC ===")
+for name, result in runs.items():
+    print(f"{name:20s} accuracy {result[6]:.3f}   AUC {result[4]:.3f}")
+# 28 Dec 2026:
+#   logreg   random 0.859 / 0.940   scaffold 0.671 / 0.740
+#   forest   random 0.904 / 0.953   scaffold 0.750 / 0.810
+# The scaffold numbers are the honest ones. The 15-19 point drop is the size
+# of the leakage in the random split, not a flaw in the models.
+# The forest fell LESS than logistic regression, which is the opposite of what
+# a more flexible model usually does -- a hypothesis, not a proven cause:
+# logreg leans on a few individual bits, and those tend to be scaffold-specific.
+
+
+# One confusion matrix per run, including the scaffold splits.
+# labels=[False, True] fixes the axis order: inactive first, active second.
+# Every matrix uses the same order, otherwise two cannot be compared by eye.
+for name, result in runs.items():
+    y_true = y_test_scaf if "scaffold" in name else y_test
+    ConfusionMatrixDisplay.from_predictions(
+        y_true, result[1],
+        labels=[False, True],
+        display_labels=["inactive", "active"],
+        colorbar=False,
+        cmap="Blues",
+    )
+    plt.title(f"EGFR activity prediction - {name} (n={len(y_true)})")
+    plt.xlabel("model predicted")
+    plt.ylabel("experimental truth")
+    plt.tight_layout()
+    # Each run writes its own file, or the later ones overwrite the earlier.
+    filename = name.replace(" - ", "_").replace(" ", "_")
+    plt.savefig(f"results/figures/confusion_matrix_{filename}.png", dpi=150)
+    plt.close()
 
 
 # ------------------------------------------------------ virtual screening
@@ -193,14 +174,14 @@ forest_scaffold = ml_prediction(RandomForestClassifier(n_estimators=300, random_
 screening_model = forest_scaffold[0]
 probabilities = screening_model.predict_proba(x_library)[:, 1]
 library["probability"] = probabilities
-top20 = library.sort_values("probability", ascending= False).head(20)
+top20 = library.sort_values("probability", ascending=False).head(20)
 # The mol column holds RDKit objects, which cannot be written to CSV, so only
 # the text columns are kept. index=False drops the stale library row numbers.
 top20_screened = top20[["chembl_id", "pref_name", "probability"]]
+top20_screened.to_csv("results/screening_top20.csv", index=False)
 
-
-
-top20_screened.to_csv("results/screening_top20.csv", index = False)
+print("\n=== top 5 screening hits ===")
+print(top20_screened.head().to_string(index=False))
 
 # Sanity check on the output: afatinib, dacomitinib (approved EGFR drugs the
 # model never saw) and tucatinib (HER2, same receptor family) rank at the top.
@@ -209,7 +190,8 @@ top20_screened.to_csv("results/screening_top20.csv", index = False)
 # assays, so the model was never shown "potent at JAK2, inactive at EGFR".
 # It therefore learned kinase-likeness, not EGFR selectivity.
 
-## Regression for the pIC50 values
+
+# ------------------------------------- regression on the pIC50 values
 # pIC50 > 6 is an arbitrary line through a continuous quantity: 5.99 and 6.01
 # are near-identical molecules forced into opposite classes. Predicting the
 # number itself avoids throwing that information away.
@@ -223,7 +205,7 @@ y_test_regr = val.iloc[test_idx]
 # Ridge is linear regression that penalises large coefficients. With 2048
 # features and 640 samples, plain linear regression would fit noise.
 reg_model = Ridge()
-reg_model.fit(x_train_regr,y_train_regr)
+reg_model.fit(x_train_regr, y_train_regr)
 y_pred_regr = reg_model.predict(x_test_regr)
 
 # RMSE is in pIC50 units, and one pIC50 unit is a tenfold change in potency.
@@ -232,23 +214,30 @@ y_pred_regr = reg_model.predict(x_test_regr)
 #               the mean. Note: squared=False was removed in sklearn 1.6.
 rmse = np.sqrt(mean_squared_error(y_test_regr, y_pred_regr))
 r2 = r2_score(y_test_regr, y_pred_regr)
-print("RMSE:", rmse, "R2:", r2)
+print("\n=== regression ===")
+print(f"Ridge   RMSE {rmse:.3f} ({10**rmse:.1f}x out in IC50)   R2 {r2:.3f}")
 
-# Threshold the predicted numbers at the same cutoff to get labels back, so
-# regression-then-threshold can be compared against direct classification.
-active_pred = y_pred_regr > 6
-actual_active = y_test_regr > 6
-
-##Regression using Random forest
 # Ridge can only add fixed per-fragment contributions. A forest can capture
 # interactions ("this bit matters only when that bit is also present"), which
 # is closer to how substituent effects actually work in chemistry.
 # RMSE 0.853 -> ~7x out. R2 0.432. Better than Ridge, but only by ~6 points:
 # most of the ceiling is in the fingerprints, not in the choice of model.
 model_rf_reg = RandomForestRegressor(n_estimators=300, random_state=42)
-model_rf_reg.fit(x_train_regr,y_train_regr)
+model_rf_reg.fit(x_train_regr, y_train_regr)
 y_pred_rf_regr = model_rf_reg.predict(x_test_regr)
 
 rmse_rf = np.sqrt(mean_squared_error(y_test_regr, y_pred_rf_regr))
 r2_rf = r2_score(y_test_regr, y_pred_rf_regr)
-print("RMSE:", rmse_rf, "R2:", r2_rf)
+print(f"Forest  RMSE {rmse_rf:.3f} ({10**rmse_rf:.1f}x out in IC50)   R2 {r2_rf:.3f}")
+
+
+# ----------------------------------- regression-then-threshold vs classifier
+# Cut the predicted pIC50 at the same 6 used to make the labels, and the
+# regressor produces active/inactive too. Does going via the number beat
+# predicting the label directly? Compare against forest - scaffold, 0.750.
+active_pred = y_pred_rf_regr > 6
+actual_active = y_test_regr > 6
+
+print("\n=== forest regression, thresholded at pIC50 6 ===")
+print(classification_report(actual_active, active_pred))
+print(f"direct classifier (forest - scaffold) accuracy was {forest_scaffold[6]:.3f}")
