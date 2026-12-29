@@ -269,7 +269,7 @@ recovering the accuracy lost.
 ## Does a bigger fingerprint help?
 
 2048 bits means distinct substructures can collide onto the same bit. Rerunning
-everything at 8192 bits (`src/new_model.py`, **random split**):
+everything at 8192 bits (`src/fingerprint_width.py`, **random split**):
 
 | bits | distinct bits used | logreg test / AUC | forest test / AUC |
 |---|---|---|---|
@@ -300,10 +300,10 @@ Then run the pipeline, then the model:
 ```
 python src/pipeline.py      # clean, label, descriptors, fingerprints, figures
 python src/model.py         # both splits, four runs, screening, regression
-python src/new_model.py     # 2048 vs 8192 bit comparison
+python src/fingerprint_width.py     # 2048 vs 8192 bit comparison
 ```
 
-`src/safe_parse.py` is a small standalone check on the raw file: it counts how many
+`src/check_raw_file.py` is a small standalone check on the raw download: it counts how many
 lines carry a usable IC50 (979 good, 21 empty out of 1000).
 
 Requires pandas, numpy, matplotlib, rdkit and scikit-learn — all in
