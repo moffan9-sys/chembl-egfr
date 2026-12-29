@@ -13,6 +13,7 @@
 import pandas as pd
 import numpy as np
 from rdkit import Chem
+import os
 import matplotlib.pyplot as plt
 from sklearn.model_selection import train_test_split
 from sklearn.linear_model import LogisticRegression
@@ -26,6 +27,7 @@ from sklearn.linear_model import Ridge
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.metrics import r2_score
 from sklearn.metrics import mean_squared_error
+from rdkit.Chem import Draw
 
 
 # ---------------------------------------------------------------- load data
@@ -246,4 +248,21 @@ print(f"direct classifier (forest - scaffold) accuracy was {forest_scaffold[6]:.
 # Fragment importance for each of 2048 fragments and then listing top 10 of those.
 importance_frags = np.argsort(forest_scaffold[0].feature_importances_)
 top_10_frags = importance_frags[-10:]
-print(top_10_frags)
+
+ao = rdFingerprintGenerator.AdditionalOutput()
+ao.AllocateBitInfoMap()
+gen.GetFingerprint(df["mol"][0], additionalOutput= ao)
+
+os.makedirs("results/figures", exist_ok=True)
+
+for bit in top_10_frags:
+    for mol in df["mol"]:
+        ao = rdFingerprintGenerator.AdditionalOutput()
+        ao.AllocateBitInfoMap()
+        gen.GetFingerprint(mol, additionalOutput=ao)
+        info = ao.GetBitInfoMap()
+        if bit in info:
+            svg = Draw.DrawMorganBit(mol, int(bit), info, useSVG=True)
+            with open(f"results/figures/bit_{bit}.svg", "w") as f:
+                f.write(svg)
+            break
