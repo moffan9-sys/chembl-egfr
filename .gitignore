@@ -2,7 +2,7 @@
 __pycache__/
 .ipynb_checkpoints/
 
-# figures are rebuildable output
+# stray images stay out; the repo's own figures are re-included below
 *.png
 
 # keep the output folders in git, but not their contents
@@ -13,5 +13,10 @@ __pycache__/
 !/results/figures/
 /results/figures/*
 !/results/figures/.gitkeep
+# the README points at these, and a reader should not have to run the code to see
+# the confusion matrices or the pIC50 distribution. Later rule wins, so this must
+# sit below /results/figures/*
+!/results/figures/*.png
+!/results/figures/*.svg
 # keep the screening ranking: it is the project's headline result
 !/results/screening_top20.csv
