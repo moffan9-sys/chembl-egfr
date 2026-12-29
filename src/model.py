@@ -241,3 +241,9 @@ actual_active = y_test_regr > 6
 print("\n=== forest regression, thresholded at pIC50 6 ===")
 print(classification_report(actual_active, active_pred))
 print(f"direct classifier (forest - scaffold) accuracy was {forest_scaffold[6]:.3f}")
+
+
+# Fragment importance for each of 2048 fragments and then listing top 10 of those.
+importance_frags = np.argsort(forest_scaffold[0].feature_importances_)
+top_10_frags = importance_frags[-10:]
+print(top_10_frags)

@@ -3,6 +3,11 @@
 Predicting whether a small molecule inhibits the EGFR kinase, using only its
 chemical structure, from public bioactivity data.
 
+**Headline result: 0.750 test accuracy, 0.810 ROC-AUC**, random forest on Morgan
+fingerprints, evaluated on a **scaffold split** — chemical series the model has
+never seen. A conventional random split scores 0.904 / 0.953 on the same data and
+the same model; the gap between those two numbers is the point of this repo.
+
 ## Aim
 
 EGFR is a receptor tyrosine kinase that drives cell proliferation and is mutated
@@ -37,7 +42,7 @@ worth testing.
    logP, H-bond donors, H-bond acceptors) and a **2048-bit Morgan fingerprint**
    (radius 2) — a 0/1 vector recording which circular substructures are present.
 
-## Results
+## Dataset composition
 
 - 780 compounds: **340 active**, **440 inactive**.
 - pIC50 distribution: `results/figures/pIC50_distribution.png`
@@ -49,55 +54,155 @@ almost completely. That is expected: those four numbers describe drug-likeness,
 not whether a molecule fits the EGFR ATP pocket. The fingerprints carry the
 structural detail the descriptors cannot.
 
-## Model
+## The split is the result
 
-**Split.** 80/20, stratified on the label, `random_state=42` — 624 training and
-156 test compounds, with the active fraction preserved in both halves. Every model
-below is fitted and scored on this identical split, so differences between them
-are down to the model and not to which molecules each one happened to get.
+ChEMBL is built from medicinal-chemistry campaigns: pick one scaffold, make twenty
+analogues with a substituent moved around the ring, assay them all. The 780
+compounds here contain only **212 distinct Murcko scaffolds**. The largest single
+scaffold accounts for **64 compounds**, 8% of the dataset, and 127 scaffolds appear
+just once.
 
-**Features.** The 2048-bit Morgan fingerprint. 1508 of those bits are set in at
-least one compound; the remaining 540 columns are constant zero.
+A random split cuts straight through those families. Analogue 7 lands in training,
+analogue 8 in test, and the model scores well by recognising a molecule it has
+effectively already memorised. A **scaffold split** sends whole scaffold groups to
+one side or the other, so the test set is chemistry the model has genuinely never
+encountered — which is what a real screening campaign looks like.
 
-**Models.** Logistic regression (`max_iter=1000`) as the baseline, then a random
-forest (300 trees). A more complex model that cannot beat the baseline is not
-worth its complexity.
+Both splits target 80/20. The random split gives exactly 624/156; the scaffold
+split gives **640/140**, because whole groups cannot be cut in half to hit a target.
 
-| | train acc | test acc | ROC-AUC | precision (active) | recall (active) |
-|---|---|---|---|---|---|
-| always-inactive floor | – | 0.564 | 0.500 | – | 0.00 |
-| logistic regression | 0.989 | **0.859** | 0.940 | 0.82 | 0.87 |
-| random forest | 0.998 | **0.904** | 0.953 | 0.87 | 0.91 |
+| | random split | scaffold split | drop |
+|---|---|---|---|
+| logistic regression — accuracy | 0.859 | **0.671** | −18.8 |
+| logistic regression — ROC-AUC | 0.940 | **0.740** | −20.0 |
+| random forest — accuracy | 0.904 | **0.750** | −15.4 |
+| random forest — ROC-AUC | 0.953 | **0.810** | −14.3 |
 
-Confusion matrix for the random forest on the 156 test compounds, also saved to
-`results/figures/confusion_matrix.png`:
+Same data, same features, same models, same code. Only the splitting rule changed.
+Roughly 15–19 points of the random-split performance was leakage.
 
-```
-                      model predicted
-                   inactive    active
-really inactive       79          9     <- 9 false alarms, wasted assays
-really active          6         62     <- 6 missed binders
-```
+**The scaffold numbers are the honest ones** and the only ones that say anything
+about new chemistry. Confusion matrices for all four runs are in `results/figures/`.
 
-**Reading these numbers honestly.**
+Two observations worth stating carefully:
 
-- Accuracy alone is misleading here. Answering "inactive" to everything scores
-  **0.564**, so only the margin above that floor is real.
-- Both models memorise the training set almost perfectly. The gap between train
-  and test — 13 points for the logistic regression, 9 for the forest — is the part
-  that does not generalise, and it is expected with 2048 features and only 624
-  training compounds.
-- The forest wins on test accuracy by 7 compounds out of 156. On a test set that
-  size the uncertainty is roughly ±5 points, so this is suggestive, not settled.
-- **Recall was prioritised over precision.** A false alarm costs an assay plate;
-  a missed binder costs a compound that would have worked. The default 0.5
-  threshold is kept, but lowering it to trade precision for recall would be
-  defensible for this use case.
+- **Neither model is immune.** The leakage lived in the data, not in the choice of
+  algorithm.
+- **The forest fell less than logistic regression** (−15.4 against −18.8), which is
+  the opposite of the usual expectation that a more flexible model memorises more.
+  A plausible explanation is that logistic regression leans on a small number of
+  individual bits, and those tend to be scaffold-specific, while the forest spreads
+  its decision across many weak bits. That is a hypothesis, not a demonstrated
+  cause.
 
-### Does a bigger fingerprint help?
+**Floor for comparison:** answering "inactive" to everything scores 0.564 on the
+random split. Both models memorise their training set almost perfectly — train
+accuracy 0.99+ throughout — and the train/test gap is the part that does not
+generalise, expected with 2048 features and 640 training compounds.
+
+**Recall was prioritised over precision.** A false alarm costs an assay plate; a
+missed binder costs a compound that would have worked. The default 0.5 threshold is
+kept, but lowering it to trade precision for recall would be defensible here.
+
+## Virtual screening
+
+The project so far only reports numbers. This section makes it do something: rank
+compounds nobody has tested against EGFR.
+
+**The library.** 2803 approved drugs (ChEMBL `max_phase=4`), at
+`data/raw/screening_library.csv`. Every SMILES was canonicalised through RDKit on
+both sides and compared against the 780 training compounds, **including salt
+forms** — the parent structure is compared after stripping to the largest fragment.
+Six compounds were removed as overlaps, among them erlotinib, whose hydrochloride
+salt initially slipped past a naive canonical-SMILES match. Compounds outside
+150–900 Da were dropped, since the model never saw peptides or polymers.
+
+That filter is what makes the exercise meaningful. Screening a compound the model
+trained on just replays a memorised answer. It also means the obvious wins are
+deliberately unavailable: the famous EGFR drugs in the training data cannot be
+"rediscovered".
+
+Three API pages failed during the download, so this is roughly 2800 of ChEMBL's
+~4200 approved drugs — a representative sample, not the complete set.
+
+One flaw remains: **salt forms of the same drug are still separate rows**.
+Deduplication ran on the full canonical SMILES, so afatinib and afatinib dimaleate
+both survive and occupy two of the top 20 slots. The overlap check against the
+training set does strip salts, so nothing leaked; the ranking is simply less
+informative than 20 rows suggests. Deduplicating on parent structure would fix it.
+
+**The screen.** The scaffold-split random forest (AUC 0.810) assigns each library
+compound a probability of being EGFR-active. Full ranking in
+`results/screening_top20.csv`.
+
+| rank | compound | probability | what it actually is |
+|---|---|---|---|
+| 1 | afatinib | 0.837 | **approved EGFR inhibitor** |
+| 2 | afatinib dimaleate | 0.833 | the same molecule as a salt |
+| 3 | dacomitinib (anhydrous) | 0.767 | **approved EGFR inhibitor** |
+| 5 | tucatinib | 0.677 | HER2 inhibitor — same ErbB receptor family |
+| 6 | macitentan | 0.667 | endothelin antagonist, not a kinase inhibitor |
+| 8 | idelalisib | 0.570 | PI3K inhibitor |
+| 9 | fedratinib | 0.547 | JAK2 inhibitor |
+| 11 | sulfadoxine | 0.503 | sulfonamide antibiotic |
+| 12 | ibrutinib | 0.493 | BTK inhibitor |
+| 15 | brigatinib | 0.460 | ALK inhibitor |
+
+**What this says.** The model recovered two approved EGFR drugs it had never seen,
+and put them at the very top. That is real chemical knowledge, not noise — it
+learned the flat aromatic hinge-binding shape that ATP-competitive inhibitors share.
+
+But the rest of the top 20 is dominated by kinase inhibitors for entirely different
+targets — PI3K, JAK2, BTK, ALK, ROCK, IDH2 — plus a few non-kinases that happen to
+share a sulfonamide-bearing aromatic core.
+
+**So this is a kinase-likeness model, not an EGFR-selectivity model.** The reason is
+in the training data: every inactive came from an EGFR assay, so the model was never
+once shown "potent at JAK2, inactive at EGFR". Nobody taught it the distinction, so
+it did not learn it. Fixing that would mean adding actives from other kinases as
+negatives.
+
+**A high score here is a hypothesis worth testing, not a discovery.** None of these
+compounds was assayed against EGFR in this work, the model has never seen a protein
+structure, and the 0.810 AUC sets how far the ranking should be trusted.
+
+## Regression on pIC50
+
+The pIC50 > 6 cutoff is an arbitrary line through a continuous quantity: a compound
+at 5.99 and one at 6.01 are near-identical molecules forced into opposite classes.
+Predicting the number directly avoids discarding that information. Same features,
+same scaffold split, only the target changes.
+
+| model | RMSE | typical error in IC50 | R² |
+|---|---|---|---|
+| Ridge | 0.900 | ~8× out | 0.367 |
+| random forest | **0.853** | **~7× out** | **0.432** |
+
+RMSE is in pIC50 units, and one pIC50 unit is a tenfold change in potency. An RMSE
+of 0.853 means that when the model predicts 100 nM, the truth is typically somewhere
+between about 14 nM and 700 nM. Useful for deciding whether a compound is worth
+making; useless for choosing between two analogues, since real medicinal-chemistry
+decisions turn on 2–3 fold differences that sit well inside this error.
+
+R² of 0.432 means 43% of the variation in potency is explained; always guessing the
+dataset mean would score 0.
+
+The forest beats Ridge by only ~6 points of R². Ridge can only sum fixed
+per-fragment contributions, while a forest can capture interactions — a substituent
+that helps in one scaffold and hurts in another. That the gain is small suggests the
+ceiling lies in the **features**, not the model: 2048 binary substructure flags
+record what is in a molecule, not how it sits in a binding pocket.
+
+**Does predicting the number and then thresholding beat classifying directly?** No.
+Cutting the forest's predicted pIC50 at 6 gives **0.66** accuracy, against **0.750**
+for the classifier trained directly on the labels. Regression is the harder task,
+and collapsing its output back into classes discards the extra information without
+recovering the accuracy lost.
+
+## Does a bigger fingerprint help?
 
 2048 bits means distinct substructures can collide onto the same bit. Rerunning
-everything at 8192 bits on the same split (`src/new_model.py`):
+everything at 8192 bits (`src/new_model.py`, **random split**):
 
 | bits | distinct bits used | logreg test / AUC | forest test / AUC |
 |---|---|---|---|
@@ -111,8 +216,8 @@ well inside the noise of a 156-compound test set. Meanwhile 5900 of the 8192 col
 are constant zero and carry no information at all.
 
 **2048 bits is kept.** Four times the features for no reliable gain is a bad trade,
-and the wider matrix only worsens the features-to-compounds ratio that is already
-driving the overfitting gap.
+and the wider matrix only worsens the features-to-compounds ratio already driving
+the overfitting gap.
 
 ## How to run
 
@@ -127,7 +232,7 @@ Then run the pipeline, then the model:
 
 ```
 python src/pipeline.py      # clean, label, descriptors, fingerprints, figures
-python src/model.py         # split, both models, evaluation, confusion matrix
+python src/model.py         # both splits, four runs, screening, regression
 python src/new_model.py     # 2048 vs 8192 bit comparison
 ```
 
@@ -135,28 +240,34 @@ python src/new_model.py     # 2048 vs 8192 bit comparison
 lines carry a usable IC50 (979 good, 21 empty out of 1000).
 
 Requires pandas, numpy, matplotlib, rdkit and scikit-learn — all in
-`environment.yml`. Everything in `data/processed/` and `results/` is regenerated by
-these scripts; only `data/raw/` is kept under version control as read-only input.
+`environment.yml`. Everything in `data/processed/` and `results/figures/` is
+regenerated by these scripts; `data/raw/` is read-only input.
 
 ## Limitations
 
-- **The train/test split is random, not scaffold-based.** This is the most
-  important caveat on every number above. ChEMBL series contain near-duplicate
-  molecules — the same scaffold with one substituent moved — assayed separately.
-  A random split routinely puts one twin in training and the other in test, so the
-  model can score well by recognising a molecule it has effectively already seen.
-  Splitting by Murcko scaffold, which keeps whole chemical families on one side,
-  would give a lower and more honest number. That is the next thing to do here.
-- **pIC50 > 6 is an arbitrary line through a continuous distribution.** Nothing
-  physical happens at 1 µM. A compound at pIC50 5.99 and one at 6.01 are
-  near-identical in reality but sit in opposite classes, and the model is penalised
-  for failing to distinguish them. Regression on pIC50 directly would avoid this.
-- **156 test compounds is a small exam.** Differences of a few points between
-  models are not reliably distinguishable.
+- **It is a kinase-likeness model, not an EGFR model.** The screening section shows
+  this directly: inhibitors of PI3K, JAK2, BTK and ALK rank nearly as high as EGFR
+  drugs. Every negative in the training data came from an EGFR assay, so the model
+  was never shown a potent compound that misses EGFR specifically.
+- **140 test compounds is a small exam.** Differences of a few points between models
+  are not reliably distinguishable.
+- **pIC50 > 6 is an arbitrary line.** Nothing physical happens at 1 µM. The
+  regression section addresses this, and shows the classifier still wins.
 - **The spike at pIC50 ≈ 5 is an artefact.** Most assays stop at 10 µM, and
   compounds that showed no effect are recorded at that ceiling. Those values are
   censored, not measured.
-- **Potency is not efficacy.** The model can only speak to target binding. Whether
-  a compound is absorbed, survives first-pass metabolism, reaches the tumour or is
-  safe (ADMET) is outside what this data can say.
+- **Fingerprints are two-dimensional.** They record which substructures are present,
+  not conformation, stereochemistry in three dimensions, or how the molecule sits in
+  the pocket. This is most likely what limits the regression R² to 0.43.
+- **Potency is not efficacy.** The model can only speak to target binding. Whether a
+  compound is absorbed, survives first-pass metabolism, reaches the tumour or is safe
+  (ADMET) is outside what this data can say.
 - Single target, single assay type; results do not transfer to other kinases.
+
+## Next
+
+- Which fingerprint bits drive the predictions, and whether they correspond to the
+  quinazoline and anilino fragments real EGFR inhibitors are built around.
+- Docking the 20 most and 20 least potent compounds into an EGFR crystal structure
+  (1M17 / 4HJO / 2ITY) with AutoDock Vina, and correlating the scores against
+  measured pIC50 — a structure-based comparison against this ligand-based model.
